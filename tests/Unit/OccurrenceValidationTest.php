@@ -68,7 +68,7 @@ class OccurrenceValidationTest extends TestCase
     public function test_severidade_fora_da_lista_e_rejeitada(): void
     {
         $validador = $this->validar(
-            $this->dadosValidos(['severity' => 'critical'])
+            $this->dadosValidos(['severity' => 'high'])
         );
 
         $this->assertTrue($validador->fails());

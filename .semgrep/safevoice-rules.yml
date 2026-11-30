@@ -1,0 +1,94 @@
+# Regras Semgrep específicas do projeto SafeVoice.
+# Severidade CRITICAL = achado BLOQUEANTE (a esteira fica vermelha).
+# Severidades ERROR/WARNING/INFO = apenas reportadas no log e no artefato.
+rules:
+  - id: safevoice-sql-injection-query-crua
+    languages: [php]
+    severity: CRITICAL
+    message: >-
+      Query SQL crua montada com variável ($M). Isso permite SQL Injection
+      (OWASP A03:2021). Use bindings: DB::select('... where id = ?', [$id])
+      ou o Query Builder/Eloquent.
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+      owasp: "A03:2021 - Injection"
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: DB::$M($Q, ...)
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: ^(select|selectOne|statement|unprepared|insert|update|delete|raw)$
+          - patterns:
+              - pattern: $OBJ->$M($Q, ...)
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: ^(whereRaw|orWhereRaw|selectRaw|orderByRaw|havingRaw|groupByRaw)$
+      - metavariable-pattern:
+          metavariable: $Q
+          patterns:
+            - pattern-not: '"..."'
+            - pattern-not: "'...'"
+            - pattern-not: "[...]"
+
+  - id: safevoice-execucao-de-codigo-dinamico
+    languages: [php]
+    severity: CRITICAL
+    message: >-
+      Execução de código ou comando de sistema com valor dinâmico ($F).
+      Pode permitir Remote Code Execution (OWASP A03:2021).
+    metadata:
+      category: security
+      cwe: "CWE-94: Code Injection / CWE-78: OS Command Injection"
+    patterns:
+      - pattern: $F($X, ...)
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(eval|assert|system|exec|shell_exec|passthru|popen|proc_open)$
+      - pattern-not: $F("...", ...)
+      - pattern-not: $F('...', ...)
+
+  - id: safevoice-unserialize-de-entrada-do-usuario
+    languages: [php]
+    severity: CRITICAL
+    message: >-
+      unserialize() aplicado a dado vindo da requisição. Permite
+      desserialização insegura (OWASP A08:2021). Use json_decode().
+    metadata:
+      category: security
+      cwe: "CWE-502: Deserialization of Untrusted Data"
+    pattern-either:
+      - pattern: unserialize($REQ->$M(...), ...)
+      - pattern: unserialize($REQ->$PROP, ...)
+      - pattern: unserialize(request(...), ...)
+      - pattern: unserialize($_GET[...], ...)
+      - pattern: unserialize($_POST[...], ...)
+
+  - id: safevoice-chave-aws-no-codigo
+    languages: [generic]
+    severity: CRITICAL
+    message: >-
+      Possível chave de acesso AWS gravada no código. Credenciais devem ficar
+      no .env / GitHub Secrets, nunca no repositório (OWASP A07:2021).
+    metadata:
+      category: security
+      cwe: "CWE-798: Use of Hard-coded Credentials"
+    pattern-regex: (AKIA|ASIA)[0-9A-Z]{16}
+    paths:
+      exclude:
+        - "*.md"
+
+  - id: safevoice-debug-esquecido
+    languages: [php]
+    severity: WARNING
+    message: >-
+      Função de depuração ($F) esquecida no código. Pode expor dados
+      sensíveis em produção. (Não bloqueia a esteira.)
+    metadata:
+      category: best-practice
+    patterns:
+      - pattern: $F(...)
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(dd|dump|var_dump|print_r|ddd)$

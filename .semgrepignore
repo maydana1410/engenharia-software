@@ -1,0 +1,6 @@
+# Dependências e artefatos gerados (não são código-fonte do projeto)
+vendor/
+node_modules/
+public/build/
+storage/
+bootstrap/cache/

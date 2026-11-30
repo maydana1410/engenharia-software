@@ -24,3 +24,4 @@ composer test:unit
 Suíte unitária: 22 casos cobrindo diário, ocorrências, validação de ocorrência e validação do diário, com cenários de sucesso, erro e valores limite.
 
 Detalhes da esteira, das regras do Semgrep e de como demonstrar a falha: [`docs/ESTEIRA-CI.md`](docs/ESTEIRA-CI.md).
+apresentacao da disciplina de Teste de Software

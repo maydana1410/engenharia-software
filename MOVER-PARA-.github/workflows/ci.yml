@@ -1,0 +1,105 @@
+# Esteira de Integração Contínua do SafeVoice
+# - Job 1: testes unitários (PHPUnit)  -> falha se qualquer teste falhar
+# - Job 2: análise estática SAST (Semgrep) -> falha se houver achado CRITICAL
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # permite rodar manualmente pela aba Actions (útil na apresentação)
+
+# Princípio do menor privilégio: o token do workflow só pode LER o repositório
+permissions:
+  contents: read
+
+# Se chegar um push novo na mesma branch/PR, cancela a execução antiga
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes-unitarios:
+    name: Testes unitários (PHPUnit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Baixar o código (checkout)
+        uses: actions/checkout@v4
+
+      - name: Instalar PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_sqlite, sqlite3, gd, fileinfo
+          coverage: none
+          tools: composer:v2
+
+      - name: Descobrir pasta de cache do Composer
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache das dependências do Composer
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Instalar dependências PHP
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Preparar ambiente (.env e APP_KEY)
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      # Mesmo comando usado localmente pelo desenvolvedor
+      - name: Executar testes unitários
+        run: composer test:unit
+
+  semgrep:
+    name: Análise estática (Semgrep SAST)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Severidades que deixam a esteira vermelha. Para endurecer: "CRITICAL,ERROR"
+      SEVERIDADES_BLOQUEANTES: CRITICAL
+      SEMGREP_ENABLE_VERSION_CHECK: '0'
+
+    steps:
+      - name: Baixar o código (checkout)
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar Semgrep
+        run: pip install semgrep
+
+      # Regras: p/php (linguagem do back-end), p/owasp-top-ten (riscos OWASP)
+      # e as regras próprias do projeto em .semgrep/ (onde estão as CRITICAL).
+      # Pastas ignoradas ficam em .semgrepignore (vendor, node_modules, build...).
+      - name: Executar Semgrep
+        run: |
+          semgrep scan \
+            --config p/php \
+            --config p/owasp-top-ten \
+            --config .semgrep/ \
+            --metrics=off \
+            --json --output semgrep.json
+
+      - name: Portão de qualidade (bloqueia achados CRITICAL)
+        run: python3 .github/scripts/semgrep_gate.py semgrep.json
+
+      - name: Publicar relatório do Semgrep
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-semgrep
+          path: semgrep.json
+          if-no-files-found: ignore
